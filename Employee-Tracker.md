@@ -67,7 +67,9 @@ Para que la demostración sea repetible, la App sigue un escenario de 150 s: 60 
 
 El Relay sirve en HTTP 80 una página que se refresca cada 2 s con la última posición, la zona, un mapa de 10 × 10 celdas (`#` zona restringida, `E` empleado) y las últimas alertas. Se abre desde el navegador de PC7 en **http://tracker.ecd.net**. La página pesa menos de 1 KB para que cruce el túnel 6in4 con IPsec sin problemas (ver [Retos y soluciones](Retos-y-soluciones)).
 
-> _Pendiente: captura de http://tracker.ecd.net en el navegador de PC7._
+Página http://tracker.ecd.net abierta en el navegador de PC7: contadores Rx/Tx, posición y zona de BEACON-EMP-001, mapa de 10 × 10 y alertas de actividad anormal:
+
+![Vista web del Tracker en PC7](images/tracker_web_pc7.png)
 
 ## Análisis del flujo bidireccional en modo simulación (Resultados y Análisis, punto 3)
 
@@ -77,7 +79,13 @@ El Relay sirve en HTTP 80 una página que se refresca cada 2 s con la última po
 4. Ese segmento sale de la DMZ, cruza INTERNET dentro del túnel 6in4 cifrado con IPsec (ISP_BOG → ISP_ESP), y llega a PC7 por R2_ESP y el MLSW.
 5. Cuando se cumple una condición de alerta, PC7 envía `ALERTA;texto` al Relay por la misma conexión, en sentido contrario: así el flujo es bidireccional.
 
-> _Pendiente (David): capturas del modo simulación con filtro TCP de (a) el segmento PC4 → Tracker_Server:5000, (b) el `ACK` de vuelta, (c) el reenvío Tracker_Server → PC7:6000 y (d) la `ALERTA` de PC7 → Tracker_Server, más la salida de la pestaña Programming de los tres equipos mostrando una alerta._
+Segmento TCP que sale de PC4 hacia Tracker_Server (2001:1200:EC16:1::30), puerto origen 1028 y destino 5000, con 61 bytes de datos:
+
+![PC4 hacia Tracker_Server puerto 5000](images/tracker_sim_1_pc4_relay.png)
+
+Segmento TCP que llega a PC7 desde Tracker_Server, puerto origen 6000, tras cruzar el túnel 6in4 con IPsec:
+
+![Tracker_Server hacia PC7 puerto 6000](images/tracker_sim_3_relay_pc7.png)
 
 ## Código
 

@@ -57,8 +57,6 @@ ipv6 access-list WAN-SNMP
 ![Set PC6 a SW4](images/snmp_pc6_set_syslocation.png)
 ![Timeout PC8](images/snmp_pc8_timeout.png)
 
-> _Pendiente: captura del **set** desde PC2 sobre un equipo de Bogotá (por ejemplo sysContact en SW1) mostrando el valor escrito._
-
 ## Análisis del flujo SNMP en modo simulación (Resultados y Análisis, punto 4)
 
 El intercambio SNMP sigue un esquema solicitud–respuesta sobre UDP:
@@ -72,5 +70,3 @@ El intercambio SNMP sigue un esquema solicitud–respuesta sobre UDP:
 Detalle de la PDU que sale de PC2 (UDP 161, comunidad `ECDro`, campos PDU Type, Request ID, Error Status, Error Index y Variable Bindings):
 
 ![PDU SNMP de PC2](images/snmp_pdu_pc2.png)
-
-> _Pendiente (Camal): capturas del modo simulación con filtro SNMP de la GetResponse que vuelve al PC, del SetRequest y su respuesta, y del paquete descartado en R1_BOG cuando lo envía PC1._
