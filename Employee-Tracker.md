@@ -1,11 +1,12 @@
 # Employee Tracker (punto 9)
 
-El Employee Tracker localiza a un empleado dentro del edificio: PC4 en Bogotá simula la detección de su beacon BLE y envía cada segundo su posición y actividad al Tracker Server de la DMZ, que la reenvía a PC7 en Madrid. PC7 muestra los datos en tiempo real, genera alertas y las devuelve al servidor, que además publica todo en una página web (bonus).
+El Employee Tracker localiza a un empleado dentro del edificio: PC4 en Bogotá detecta por Bluetooth (BLE) el beacon del empleado y envía cada segundo su posición y actividad al Tracker Server de la DMZ, que la reenvía a PC7 en Madrid. PC7 muestra los datos en tiempo real, genera alertas y las devuelve al servidor, que además publica todo en una página web (bonus).
 
 ## Arquitectura
 
 | Componente | Equipo | Dirección | Rol en TCP |
 | --- | --- | --- | --- |
+| Beacon del empleado | Beacon_EMP001 (dispositivo IoT Bluetooth Beacon) | MAC Bluetooth 000A.4174.EA18 | Emite anuncios BLE que PC4 detecta |
 | Tracker App | PC4 (BOG, VLAN 20) | DHCPv6 en 2001:1200:EA16:20::/64 | Cliente hacia el puerto 5000 del Relay |
 | Tracker Relay | Tracker_Server (DMZ) | 2001:1200:EC16:1::30 | Servidor en 5000 (App) y 6000 (Dashboard); HTTP en 80 |
 | Tracker Dashboard | PC7 (MAD, VLAN 20) | SLAAC en 2001:1200:EB26:20::/64 | Cliente hacia el puerto 6000 del Relay |
@@ -18,12 +19,21 @@ PC4 Tracker App  --TCP 5000-->  Tracker_Server (Relay)  --TCP 6000-->  PC7 Track
                                  HTTP 80: http://tracker.ecd.net (navegador de PC7)
 ```
 
-Los tres programas están en Python, en la pestaña **Programming** de Packet Tracer, con los módulos `tcp`, `http` y `time`.
+Los tres programas están en Python, en la pestaña **Programming** de Packet Tracer, con los módulos `tcp`, `http`, `bluetooth` y `time`.
+
+## Detección del beacon por Bluetooth
+
+Junto a PC4 hay un dispositivo **Bluetooth Beacon** de Packet Tracer (`Beacon_EMP001`, como el beacon "Employee" de la Figura 1), enlazado por Bluetooth con PC4. La Tracker App activa el Bluetooth del PC (`Bluetooth.init()`), registra un manejador con `Bluetooth.onDeviceDiscover()` y lanza `Bluetooth.discover()` cada 3 s. Cuando aparece un dispositivo con nombre `Beacon_EMP001`, lo marca como "en rango" durante 6 s y cada paquete se envía con la fuente `BLE 000A.4174.EA18`.
+
+La posición X,Y y la actividad siguen siendo simuladas, como pide el enunciado, porque el beacon de Packet Tracer solo anuncia su identificador. Si el beacon deja de detectarse, la App sigue enviando en modo respaldo (`RESPALDO = True`) para no detener la demostración.
+
+En modo simulación, los sobres Bluetooth que salen de PC4 hacia el beacon son el descubrimiento BLE; los sobres TCP hacia el Tracker_Server son los datos del empleado.
 
 ## Mensajes
 
 | Mensaje | Sentido | Formato | Ejemplo |
 | --- | --- | --- | --- |
+| Anuncio BLE | Beacon_EMP001 → PC4 | Bluetooth (nombre y MAC del beacon) | `Beacon_EMP001 (000A.4174.EA18)` |
 | Posición | App → Relay → Dashboard | `ID;X;Y;ESTADO;SEQ` | `BEACON-EMP-001;74;81;Alta actividad;95` |
 | Confirmación | Relay → App | `ACK n` | `ACK 95` |
 | Alerta | Dashboard → Relay | `ALERTA;texto` | `ALERTA;BEACON-EMP-001 lleva 61 s en zona restringida` |
@@ -76,24 +86,57 @@ El Relay sirve en HTTP 80 una página que se refresca cada 2 s con la última po
 
 ```python
 from tcp import *
+from bluetooth import *
 from time import *
 import random
 
 # ============================================================
 # Tracker App - PC4 (Intranet BOG, VLAN 20 INTERNAL)
 # PF RCD 2026-2 - Grupo 6 (ecd.net)
-# Simula la deteccion via Bluetooth (BLE) de un beacon de empleado
-# y envia cada segundo ID;X;Y;ESTADO;SEQ al Tracker Relay (DMZ).
+# 1) Detecta por Bluetooth (BLE) el beacon IoT del empleado
+#    (dispositivo "Beacon_EMP001", Beacon Broadcasting activo).
+# 2) Por cada beacon detectado genera ID;X;Y;ESTADO;SEQ con la
+#    posicion simulada (0-100 m) y un estado de actividad aleatorio.
+# 3) Envia el paquete cada segundo al Tracker Relay (DMZ) por TCP/5000.
 # ============================================================
 
 RELAY_IP = "2001:1200:EC16:1::30"
 RELAY_PORT = 5000
+BEACON_NOMBRE = "Beacon_EMP001"   # Display Name del Beacon IoT
+BEACON_MAC = ""                    # opcional: MAC del Beacon IoT (Config > Bluetooth)
 BEACON_ID = "BEACON-EMP-001"
+VIGENCIA = 6        # segundos que se considera "en rango" tras la ultima deteccion
+RESPALDO = True     # True: si el beacon no se detecta, sigue enviando posicion simulada
 ESTADOS = ["En reposo", "En movimiento", "Alta actividad"]
 
 cli = {"c": None}
 st = {"seq": 0, "ack": 0, "x": 20, "y": 20}
+ble = {"visto": -99, "mac": ""}
 
+# ---------------- Bluetooth (deteccion del beacon) ----------------
+def intentar(nombre, funcion):
+    try:
+        funcion()
+        print("[APP] OK " + nombre)
+    except Exception as e:
+        print("[APP] FALLA " + nombre + ": " + str(e))
+
+def onDescubierto(mac, nombre):
+    esBeacon = (str(nombre) == BEACON_NOMBRE) or (BEACON_MAC != "" and str(mac).upper() == BEACON_MAC.upper())
+    if esBeacon:
+        if st["seq"] - ble["visto"] > VIGENCIA:
+            print("[APP] Beacon detectado por BLE: " + str(nombre) + " (" + str(mac) + ")")
+        ble["visto"] = st["seq"]
+        ble["mac"] = str(mac)
+
+def iniciarBluetooth():
+    intentar("init", lambda: Bluetooth.init())
+    intentar("setDiscoverable", lambda: Bluetooth.setDiscoverable(True))
+    intentar("onDeviceDiscover", lambda: Bluetooth.onDeviceDiscover(onDescubierto))
+    intentar("discover", lambda: Bluetooth.discover())
+    print("[APP] Bluetooth listo, buscando beacons...")
+
+# ---------------- TCP hacia el Relay ----------------
 def onChange(state):
     print("[APP] Estado TCP con Relay = " + str(state))
 
@@ -108,9 +151,9 @@ def limitar(v, lo, hi):
         return hi
     return v
 
-def detectarBeacon():
-    # Escenario simulado de 150 s: 60 s recorriendo el edificio,
-    # 80 s dentro de la zona restringida (x>=70, y>=70) y 10 s de salida.
+def simularPosicion():
+    # Escenario de 150 s: 60 s recorriendo el edificio, 80 s dentro de la
+    # zona restringida (x>=70, y>=70) y 10 s de salida (dispara la alerta de 60 s).
     fase = st["seq"] % 150
     if fase < 60 or fase >= 140:
         st["x"] = limitar(st["x"] + random.randint(-8, 8), 0, 65)
@@ -118,9 +161,6 @@ def detectarBeacon():
     else:
         st["x"] = limitar(st["x"] + random.randint(-3, 6), 72, 100)
         st["y"] = limitar(st["y"] + random.randint(-3, 6), 72, 100)
-    actividad = ESTADOS[random.randint(0, 2)]
-    st["seq"] += 1
-    return BEACON_ID + ";" + str(st["x"]) + ";" + str(st["y"]) + ";" + actividad + ";" + str(st["seq"]) + "\n"
 
 def conectar():
     print("[APP] Conectando con Tracker Relay [" + RELAY_IP + "]:" + str(RELAY_PORT))
@@ -131,15 +171,32 @@ def conectar():
     cli["c"] = c
 
 def main():
+    iniciarBluetooth()
     conectar()
     while True:
         sleep(1)
-        paquete = detectarBeacon()
-        try:
-            cli["c"].send(paquete)
-        except:
-            print("[APP] Error enviando al Relay")
-        print("[APP] BLE detectado -> " + paquete.strip())
+        if st["seq"] % 3 == 0:
+            try:
+                Bluetooth.discover()
+            except:
+                pass
+        detectado = (st["seq"] - ble["visto"]) <= VIGENCIA
+        simularPosicion()
+        actividad = ESTADOS[random.randint(0, 2)]
+        st["seq"] += 1
+        paquete = BEACON_ID + ";" + str(st["x"]) + ";" + str(st["y"]) + ";" + actividad + ";" + str(st["seq"]) + "\n"
+        if detectado or RESPALDO:
+            try:
+                cli["c"].send(paquete)
+            except:
+                print("[APP] Error enviando al Relay")
+            if detectado:
+                fuente = "BLE " + ble["mac"]
+            else:
+                fuente = "sin deteccion BLE"
+            print("[APP] Beacon (" + fuente + ") -> " + paquete.strip())
+        else:
+            print("[APP] Ningun beacon en rango, no se envia paquete")
         if st["seq"] - st["ack"] > 5:
             print("[APP] Sin ACK del Relay, reconectando...")
             try:
