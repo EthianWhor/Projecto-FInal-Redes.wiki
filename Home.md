@@ -39,5 +39,5 @@ La solución incluye:
 
 ## Entregables
 
-- Video del proyecto: _(enlace pendiente)_
+- Video del proyecto: _https://youtu.be/lWzEUZ1DcD4_
 - Archivo de Packet Tracer y configuraciones exportadas (`*_running-config.txt`): entregados en MS Teams.
